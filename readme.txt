@@ -3,7 +3,7 @@ Tags: webp, webm, image optimization, video, performance
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.2.0
+Stable tag: 2.2.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -41,6 +41,23 @@ Video conversion uses ffmpeg with VP9 support on the server. Many hosts provide 
 * Interface fonts: Inter (The Inter Project Authors) and Noto Sans Khmer (Google), SIL Open Font License 1.1, bundled in assets/fonts.
 
 == Changelog ==
+
+= 2.2.1 =
+* Fixed: Smart AI and Undo never replace alt text that a person or another plugin wrote, even while AI is still working.
+* Fixed: photos from phones keep their rotation and colors, and animated images are recognized reliably.
+* Fixed: one damaged picture or video no longer stops the rest. Videos are converted one at a time.
+* Fixed: replaced or cropped images no longer show an old converted copy.
+* Fixed: form fields, download links and social images keep the original address.
+* Security: no more ffmpeg log files with server paths in the uploads folder; old ones are removed.
+* Improved: new uploads are described in the background, so importing thousands of products stays fast.
+* Improved: files your server can't convert are shown, instead of "Everything is optimized".
+Shared dashboard
+* New: before "Optimize with AI" changes anything it shows the list of what will be fixed: back up and fix, only write the plan, or cancel.
+* Fixed: fixes made before a dropped connection are kept in the list with their Undo button; two clicks at once can't run it twice; Undo works without a Premium key and leaves settings alone that you changed yourself since.
+* Fixed: failed checks now say what is wrong ("Pages are not cached") instead of repeating the goal, and a late task schedule (WP-Cron) is reported.
+* Fixed: updates are still offered when GitHub is briefly busy, and for family plugins that are switched off.
+* Improved: notices from other plugins are folded into one line. Clearer keyboard focus, screen-reader names, Khmer text and phone layout (no sideways scrolling).
+* Improved: deleting the last Prasat Digital plugin also removes the Premium key and the dashboard's data.
 
 = 2.2.0 =
 * New: Alt text tab. See every image without alt text, take a suggestion from its file name, edit it in one place, and fill it into pages that left it out. The health check now counts images without alt text.

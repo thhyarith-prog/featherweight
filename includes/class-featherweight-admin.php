@@ -181,9 +181,9 @@ class Featherweight_Admin {
 		$st   = self::state();
 		$page = admin_url( 'admin.php?page=featherweight' );
 		$out  = array();
-		$out[] = array( 'id' => 'webp_engine', 'status' => $st['img'] ? 'pass' : 'warn', 'severity' => 'medium', 'title' => __( 'The server can make WebP images', 'featherweight' ), 'detail' => $st['img'] ? '' : __( 'PHP has no WebP support (GD or Imagick). Ask your host to enable it.', 'featherweight' ) );
+		$out[] = array( 'id' => 'webp_engine', 'status' => $st['img'] ? 'pass' : 'warn', 'severity' => 'medium', 'title' => __( 'The server can make WebP images', 'featherweight' ), 'bad_title' => __( 'The server can\'t make WebP images', 'featherweight' ), 'detail' => $st['img'] ? '' : __( 'PHP has no WebP support (GD or Imagick). Ask your host to enable it.', 'featherweight' ) );
 		if ( $st['img'] ) {
-			$out[] = array( 'id' => 'images_optimized', 'status' => $st['img_left'] ? 'warn' : 'pass', 'severity' => 'low', 'title' => __( 'Images are optimized', 'featherweight' ), 'detail' => $st['img_left'] ? sprintf( __( '%d images are still in their original, heavier format.', 'featherweight' ), $st['img_left'] ) : ( $st['failed'] ? sprintf( /* translators: 1: number of images, 2: number of images */ __( 'All %1$d images were processed; %2$d could not be converted and stay as they are.', 'featherweight' ), $st['img_tot'], $st['failed'] ) : sprintf( __( 'All %d images were processed.', 'featherweight' ), $st['img_tot'] ) ), 'fix_url' => $page, 'fix_label' => __( 'Optimize', 'featherweight' ) );
+			$out[] = array( 'id' => 'images_optimized', 'status' => $st['img_left'] ? 'warn' : 'pass', 'severity' => 'low', 'title' => __( 'Images are optimized', 'featherweight' ), 'bad_title' => __( 'Images are not optimized yet', 'featherweight' ), 'detail' => $st['img_left'] ? sprintf( __( '%d images are still in their original, heavier format.', 'featherweight' ), $st['img_left'] ) : ( $st['failed'] ? sprintf( /* translators: 1: number of images, 2: number of images */ __( 'All %1$d images were processed; %2$d could not be converted and stay as they are.', 'featherweight' ), $st['img_tot'], $st['failed'] ) : sprintf( __( 'All %d images were processed.', 'featherweight' ), $st['img_tot'] ) ), 'fix_url' => $page, 'fix_label' => __( 'Optimize', 'featherweight' ) );
 		}
 		$alt = Featherweight_Alt::counts();
 		if ( $alt['total'] ) {
@@ -192,6 +192,7 @@ class Featherweight_Admin {
 				'status'    => $alt['missing'] ? 'warn' : 'pass',
 				'severity'  => $alt['missing'] * 2 > $alt['total'] ? 'medium' : 'low',
 				'title'     => __( 'Images have alt text', 'featherweight' ),
+				'bad_title' => __( 'Images are missing alt text', 'featherweight' ),
 				/* translators: 1: images without alt text, 2: all images */
 				'detail'    => $alt['missing'] ? sprintf( __( '%1$d of %2$d images have no alt text. Screen readers and Google use it to understand your images.', 'featherweight' ), $alt['missing'], $alt['total'] ) : sprintf( __( 'All %d images have alt text.', 'featherweight' ), $alt['total'] ),
 				'fix_url'   => admin_url( 'admin.php?page=featherweight&tab=alt' ),

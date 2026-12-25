@@ -104,7 +104,7 @@
 		running = true;
 		$( 'fw-start' ).setAttribute( 'aria-disabled', 'true' ); // Not "disabled": that would drop the keyboard focus.
 		$( 'fw-start' ).setAttribute( 'aria-busy', 'true' );
-		$( 'fw-reset' ).disabled = true;
+		$( 'fw-reset' ).setAttribute( 'aria-disabled', 'true' );
 		setStatus( t.running, true );
 		var fails = 0;
 		var pct = 0;
@@ -169,7 +169,7 @@
 		running = false;
 		$( 'fw-start' ).removeAttribute( 'aria-busy' );
 		$( 'fw-start' ).removeAttribute( 'aria-disabled' );
-		$( 'fw-reset' ).disabled = false;
+		$( 'fw-reset' ).removeAttribute( 'aria-disabled' );
 		if ( lastLeft > 0 ) { // Not "pct < 100": 1 of 300 left still rounds to 100%.
 			if ( ! $( 'fw-status' ).classList.contains( 'is-done' ) ) {
 				setStatus( t.paused );
@@ -184,10 +184,10 @@
 		}
 	} );
 	$( 'fw-reset' ).addEventListener( 'click', async function () {
-		if ( ! window.confirm( t.confirmReset ) ) {
+		if ( 'true' === $( 'fw-reset' ).getAttribute( 'aria-disabled' ) || ! window.confirm( t.confirmReset ) ) {
 			return;
 		}
-		$( 'fw-reset' ).disabled = true;
+		$( 'fw-reset' ).setAttribute( 'aria-disabled', 'true' );
 		$( 'fw-reset' ).setAttribute( 'aria-busy', 'true' );
 		try {
 			var r = await post( 'featherweight_reset' );
@@ -199,7 +199,7 @@
 		} catch ( e ) {
 			addLog( 'warn', '', e.message );
 		}
-		$( 'fw-reset' ).disabled = false;
+		$( 'fw-reset' ).removeAttribute( 'aria-disabled' );
 		$( 'fw-reset' ).removeAttribute( 'aria-busy' );
 	} );
 	window.addEventListener( 'beforeunload', function ( e ) {

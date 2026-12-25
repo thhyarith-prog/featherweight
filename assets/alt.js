@@ -54,7 +54,11 @@
 			var u = el( 'button', 'button-link fwa-undo', t.undo );
 			u.type = 'button';
 			u.addEventListener( 'click', function () {
-				u.disabled = true;
+				if ( u.getAttribute( 'aria-busy' ) ) {
+					return;
+				}
+				u.setAttribute( 'aria-busy', 'true' );
+				$( 'fwa-list-t' ).focus(); // The Undo button goes away.
 				post( 'undo', { token: undoToken } ).then( function ( j ) {
 					if ( j && j.success ) {
 						counts( j.data.counts );

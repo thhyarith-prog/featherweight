@@ -27,7 +27,7 @@
 .fw-range label { display: flex; justify-content: space-between; font-weight: 600; color: var(--pd-ink); }
 .fw-range output { font-variant-numeric: tabular-nums; color: var(--pd-indigo-dark); background: var(--pd-indigo-soft); border-radius: 4px; padding: 0 6px; }
 .fw-range input[type="range"] { width: 100%; accent-color: var(--pd-indigo); margin: 8px 0 2px; }
-.fw-field { display: grid; gap: 5px; margin: 16px 0; }
+.fw-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin: 16px 0; }
 @media (max-width: 600px) { .fw-hero { grid-template-columns: 1fr; justify-items: center; text-align: center; } .fw-hero .pd-actions { justify-content: center; } }
 @media (prefers-reduced-motion: reduce) { .fw-spin { animation: none; } }
 
