@@ -104,6 +104,7 @@
 		var body = el( 'div', 'fwa-body' );
 		var name = el( 'a', 'fwa-file', it.file );
 		name.href = it.edit;
+		name.id = 'fwa-n-' + it.id;
 		body.appendChild( name );
 		if ( it.used_on ) {
 			body.appendChild( el( 'span', 'fwa-meta', fmt( t.usedOn, it.used_on ) ) );
@@ -118,11 +119,13 @@
 		field.appendChild( input );
 		var save = el( 'button', 'button', t.save );
 		save.type = 'button';
+		save.setAttribute( 'aria-label', t.save + ': ' + it.file );
 		field.appendChild( save );
 		var ai = null;
 		if ( A.premium ) {
 			ai = el( 'button', 'button fwa-ai', t.writeAi );
 			ai.type = 'button';
+			ai.setAttribute( 'aria-describedby', 'fwa-n-' + it.id );
 			field.appendChild( ai );
 		}
 		body.appendChild( field );
@@ -220,14 +223,19 @@
 		var prev = el( 'button', 'button', t.prev );
 		prev.type = 'button';
 		prev.disabled = page <= 1;
+		var go = function ( n ) {
+			// The button is rebuilt with the new page: move the focus to the list's heading first.
+			$( 'fwa-list-t' ).focus();
+			load( n );
+		};
 		prev.addEventListener( 'click', function () {
-			load( page - 1 );
+			go( page - 1 );
 		} );
 		var next = el( 'button', 'button', t.next );
 		next.type = 'button';
 		next.disabled = page >= pages;
 		next.addEventListener( 'click', function () {
-			load( page + 1 );
+			go( page + 1 );
 		} );
 		box.appendChild( prev );
 		box.appendChild( el( 'span', 'fwa-page', fmt( t.page, page, pages ) ) );
@@ -262,10 +270,11 @@
 			}
 		} );
 		all.addEventListener( 'click', function () {
-			bulk = { done: 0, stop: false };
+			bulk = { done: 0, stop: false, ids: [], lost: 0 };
 			all.disabled = true;
 			files.disabled = true;
 			stopBtn.hidden = false;
+			stopBtn.focus();
 			window.addEventListener( 'beforeunload', guard );
 			next();
 		} );
@@ -276,10 +285,21 @@
 	}
 	function finish( text ) {
 		window.removeEventListener( 'beforeunload', guard );
+		var had = document.activeElement === stopBtn;
 		stopBtn.hidden = true;
+		if ( had ) {
+			$( 'fwa-list-t' ).focus();
+		}
+		var ids = bulk ? bulk.ids : [];
 		bulk = null;
-		say( text );
-		load( 1 );
+		if ( ! ids.length ) {
+			say( text );
+			return load( 1 );
+		}
+		post( 'batch', { ids: ids.join( ',' ) } ).then( function ( j ) {
+			say( text, j && j.success ? j.data.undo : '' );
+			load( 1 );
+		} );
 	}
 	function next() {
 		if ( bulk.stop ) {
@@ -299,7 +319,11 @@
 				var code = ( r && r.data && r.data.code ) || '';
 				if ( r && r.success ) {
 					bulk.done++;
-				} else if ( [ 'no_key', 'invalid_premium_key', 'relay_not_configured', 'relay_key_invalid', 'unreachable' ].indexOf( code ) > -1 ) {
+					bulk.lost = 0;
+					bulk.ids.push( j.data.id );
+				} else if ( ! code && ++bulk.lost >= 3 ) {
+					return finish( t.error ); // The server keeps failing: don't go round for ever.
+				} else if ( [ 'no_key', 'invalid_premium_key', 'relay_not_configured', 'relay_key_invalid', 'unreachable', 'ai_unavailable' ].indexOf( code ) > -1 ) {
 					return finish( ( r.data && r.data.message ) || t.error );
 				}
 				setTimeout( next, code === 'busy' ? 5000 : 150 );

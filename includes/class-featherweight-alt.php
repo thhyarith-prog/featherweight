@@ -22,12 +22,21 @@ class Featherweight_Alt {
 	const CRON    = 'featherweight_alt_ai';
 	const BATCH   = 'featherweight_alt_batch_';
 	const MAX_LEN = 250;
+	const QUEUED  = '_featherweight_alt_queued';
+
+	/** Smart AI answers that say nothing about the image itself: try again later. */
+	const TEMPORARY = array( 'busy', 'unreachable', 'ai_unavailable', 'no_key', 'invalid_premium_key', 'relay_not_configured', 'relay_key_invalid' );
+
+	/** @var bool Featherweight itself is saving alt text. */
+	private static $writing = false;
 
 	public static function init() {
 		add_action( 'add_attachment', array( __CLASS__, 'on_add' ) );
 		add_action( self::CRON, array( __CLASS__, 'cron_ai' ) );
+		add_action( 'added_post_meta', array( __CLASS__, 'on_meta' ), 10, 4 );
+		add_action( 'updated_post_meta', array( __CLASS__, 'on_meta' ), 10, 4 );
 		add_action( 'admin_init', array( __CLASS__, 'register_settings' ) );
-		foreach ( array( 'list', 'next', 'save', 'ai', 'files', 'undo' ) as $a ) {
+		foreach ( array( 'list', 'next', 'save', 'ai', 'files', 'undo', 'batch' ) as $a ) {
 			add_action( 'wp_ajax_featherweight_alt_' . $a, array( __CLASS__, 'ajax_' . $a ) );
 		}
 		if ( self::opt( 'fill' ) ) {
@@ -169,7 +178,9 @@ class Featherweight_Alt {
 	public static function set_alt( $id, $alt, $source ) {
 		$alt = trim( preg_replace( '/\s+/u', ' ', wp_strip_all_tags( (string) $alt ) ) );
 		$alt = mb_substr( $alt, 0, self::MAX_LEN );
+		self::$writing = true;
 		update_post_meta( $id, self::ALT, wp_slash( $alt ) );
+		self::$writing = false;
 		if ( '' === $alt ) {
 			delete_post_meta( $id, self::SOURCE );
 		} else {
@@ -179,26 +190,55 @@ class Featherweight_Alt {
 		return $alt;
 	}
 
-	/** Remembers the images a bulk run changed, so it can be undone. */
-	private static function remember( array $ids ) {
+	/**
+	 * Alt text written by anything else (the Media Library, an import, another plugin) belongs to a
+	 * person: AI and Undo must leave it alone from then on.
+	 */
+	public static function on_meta( $meta_id, $id, $key, $value ) {
+		if ( self::ALT !== $key || self::$writing ) {
+			return;
+		}
+		if ( 'file' === get_post_meta( $id, self::SOURCE, true ) && count( get_post_meta( $id, self::ALT ) ) > 1 ) {
+			// An importer added the real text after our file-name suggestion: only one may stay.
+			global $wpdb;
+			foreach ( (array) $wpdb->get_col( $wpdb->prepare( "SELECT meta_id FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = %s AND meta_id <> %d", $id, self::ALT, $meta_id ) ) as $old ) {
+				delete_metadata_by_mid( 'post', (int) $old );
+			}
+		}
+		if ( '' === trim( (string) $value ) ) {
+			delete_post_meta( $id, self::SOURCE );
+		} else {
+			update_post_meta( $id, self::SOURCE, 'manual' );
+			delete_post_meta( $id, self::QUEUED );
+		}
+	}
+
+	/** Remembers what a bulk run wrote (image id => text), so it can be undone. Keeps the last 20 runs. */
+	private static function remember( array $written ) {
+		global $wpdb;
 		$token = strtolower( wp_generate_password( 12, false ) );
-		update_option( self::BATCH . $token, array_map( 'intval', $ids ), false );
+		update_option( self::BATCH . $token, $written, false );
+		$old = (array) $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s ORDER BY option_id DESC LIMIT 500 OFFSET 20", $wpdb->esc_like( self::BATCH ) . '%' ) );
+		array_map( 'delete_option', $old );
 		return $token;
 	}
 
 	/** Clears the alt text a bulk run wrote, unless someone has edited it since. */
 	public static function undo_batch( $token ) {
 		$token = sanitize_key( (string) $token );
-		$ids   = (array) get_option( self::BATCH . $token, array() );
-		if ( ! $ids ) {
+		$list  = (array) get_option( self::BATCH . $token, array() );
+		if ( ! $list ) {
 			return new WP_Error( 'featherweight_undo_gone', __( 'The list of changed images is no longer available.', 'featherweight' ) );
 		}
-		foreach ( $ids as $id ) {
-			if ( in_array( get_post_meta( $id, self::SOURCE, true ), array( 'ai', 'file' ), true ) ) {
-				self::set_alt( (int) $id, '', '' );
+		foreach ( $list as $k => $v ) {
+			$id   = is_int( $v ) ? $v : (int) $k; // Runs from before 2.2.1 only kept the ids.
+			$same = is_int( $v ) || self::get_alt( $id ) === $v;
+			if ( $same && in_array( get_post_meta( $id, self::SOURCE, true ), array( 'ai', 'file' ), true ) ) {
+				self::set_alt( $id, '', '' );
 			}
 		}
 		delete_option( self::BATCH . $token );
+		Featherweight::clear_page_cache();
 		return true;
 	}
 
@@ -243,9 +283,11 @@ class Featherweight_Alt {
 		if ( ! self::premium() ) {
 			return new WP_Error( 'no_key', __( 'Writing alt text with AI is part of Prasat Premium.', 'featherweight' ) );
 		}
+		// Marked as failed until it works: a picture that crashes PHP is skipped next time.
+		update_post_meta( $id, self::FAILED, time() );
+		wp_raise_memory_limit( 'image' );
 		$img = self::image_payload( $id );
 		if ( is_wp_error( $img ) ) {
-			update_post_meta( $id, self::FAILED, time() );
 			return $img;
 		}
 		$parent = (int) wp_get_post_parent_id( $id );
@@ -264,8 +306,8 @@ class Featherweight_Alt {
 			60
 		);
 		if ( is_wp_error( $res ) ) {
-			if ( ! in_array( $res->get_error_code(), array( 'busy', 'unreachable', 'no_key', 'invalid_premium_key', 'relay_not_configured', 'relay_key_invalid' ), true ) ) {
-				update_post_meta( $id, self::FAILED, time() ); // Something about this image; don't retry it at once.
+			if ( in_array( $res->get_error_code(), self::TEMPORARY, true ) ) {
+				delete_post_meta( $id, self::FAILED ); // Nothing wrong with this image.
 			}
 			return $res;
 		}
@@ -275,7 +317,8 @@ class Featherweight_Alt {
 	/* ================= uploads ================= */
 
 	public static function on_add( $id ) {
-		if ( ! wp_attachment_is_image( $id ) || '' !== self::get_alt( $id ) ) {
+		// An import brings its own alt text a moment later: don't get in its way.
+		if ( ( defined( 'WP_IMPORTING' ) && WP_IMPORTING ) || ! wp_attachment_is_image( $id ) || '' !== self::get_alt( $id ) ) {
 			return;
 		}
 		if ( self::opt( 'on_upload' ) ) {
@@ -285,20 +328,63 @@ class Featherweight_Alt {
 			}
 		}
 		if ( self::opt( 'ai_upload' ) && self::premium() ) {
-			// In the background, so uploading stays fast.
-			wp_schedule_single_event( time() + 5, self::CRON, array( (int) $id ) );
+			// In the background, so uploading stays fast. A mark on the image, not one job per image:
+			// importing thousands of products must not fill the site's task list.
+			update_post_meta( $id, self::QUEUED, 1 );
+			self::schedule( 5 );
 		}
 	}
 
-	public static function cron_ai( $id ) {
-		$id = (int) $id;
-		if ( ! wp_attachment_is_image( $id ) || ( '' !== self::get_alt( $id ) && 'file' !== get_post_meta( $id, self::SOURCE, true ) ) ) {
-			return; // Someone wrote it already.
+	private static function schedule( $delay ) {
+		if ( ! wp_next_scheduled( self::CRON ) ) {
+			wp_schedule_single_event( time() + $delay, self::CRON );
 		}
-		$alt = self::ai_alt( $id );
-		if ( ! is_wp_error( $alt ) && '' !== $alt ) {
-			self::set_alt( $id, $alt, 'ai' );
+	}
+
+	/** Background: describe waiting uploads for about 25 seconds, then book the next round. */
+	public static function cron_ai( $id = 0 ) {
+		if ( $id ) {
+			update_post_meta( (int) $id, self::QUEUED, 1 ); // A job booked by an earlier version.
 		}
+		if ( ! self::opt( 'ai_upload' ) || ! self::premium() ) {
+			delete_post_meta_by_key( self::QUEUED );
+			return;
+		}
+		$end   = time() + 25;
+		$today = gmdate( 'Y-m-d' );
+		$used  = (array) get_option( 'featherweight_alt_ai_day', array() );
+		$used  = isset( $used['day'] ) && $today === $used['day'] ? (int) $used['n'] : 0;
+		$limit = (int) apply_filters( 'featherweight_ai_uploads_per_day', 300 );
+		while ( time() < $end ) {
+			$ids = get_posts( array( 'post_type' => 'attachment', 'post_status' => 'any', 'fields' => 'ids', 'posts_per_page' => 1, 'orderby' => 'ID', 'order' => 'ASC', 'meta_key' => self::QUEUED ) ); // phpcs:ignore WordPress.DB.SlowDBQuery
+			if ( ! $ids ) {
+				return;
+			}
+			if ( $used >= $limit ) {
+				self::schedule( HOUR_IN_SECONDS ); // The rest waits for tomorrow.
+				return;
+			}
+			$id    = (int) $ids[0];
+			$tries = (int) get_post_meta( $id, self::QUEUED, true );
+			update_post_meta( $id, self::QUEUED, $tries + 1 ); // Counted first, so an image that crashes PHP can't block the rest.
+			if ( $tries > 3 || ! wp_attachment_is_image( $id ) || ( '' !== self::get_alt( $id ) && 'file' !== get_post_meta( $id, self::SOURCE, true ) ) ) {
+				delete_post_meta( $id, self::QUEUED ); // Someone wrote it already, or it keeps failing.
+				continue;
+			}
+			update_option( 'featherweight_alt_ai_day', array( 'day' => $today, 'n' => ++$used ), false );
+			$before = self::get_alt( $id );
+			$alt    = self::ai_alt( $id );
+			if ( is_wp_error( $alt ) && in_array( $alt->get_error_code(), self::TEMPORARY, true ) ) {
+				self::schedule( 15 * MINUTE_IN_SECONDS );
+				return;
+			}
+			delete_post_meta( $id, self::QUEUED );
+			wp_cache_delete( $id, 'post_meta' ); // The answer took seconds: someone may have typed meanwhile.
+			if ( ! is_wp_error( $alt ) && '' !== $alt && self::get_alt( $id ) === $before ) {
+				self::set_alt( $id, $alt, 'ai' );
+			}
+		}
+		self::schedule( 30 );
 	}
 
 	/* ================= pages ================= */
@@ -308,18 +394,21 @@ class Featherweight_Alt {
 	 * (pages often keep alt="" from before the image was described).
 	 */
 	public static function fill_img_tag( $tag, $context, $id ) {
-		if ( ! $id || preg_match( '/\salt\s*=\s*(["\'])\s*[^"\'\s][^"\']*\1/i', $tag ) ) {
+		if ( ! $id || preg_match( '/\srole\s*=\s*["\']?(?:presentation|none)\b|\saria-hidden\s*=\s*["\']?true\b/i', $tag )
+			|| preg_match( '/\salt\s*=\s*(?:"\s*[^"\s][^"]*"|\'\s*[^\'\s][^\']*\'|[^\s"\'>]+)/i', $tag ) ) {
 			return $tag;
 		}
 		$alt = self::get_alt( $id );
 		if ( '' === $alt ) {
 			return $tag;
 		}
-		$attr = 'alt="' . esc_attr( $alt ) . '"';
-		if ( preg_match( '/\salt\s*=\s*(["\'])\s*\1/i', $tag ) ) {
-			return preg_replace( '/\salt\s*=\s*(["\'])\s*\1/i', ' ' . $attr, $tag, 1 );
-		}
-		return preg_replace( '/^<img\b/i', '<img ' . $attr, $tag, 1 );
+		// A callback, not a replacement string: "$1" in the text must stay text.
+		$attr = ' alt="' . esc_attr( $alt ) . '"';
+		$put  = function () use ( $attr ) {
+			return $attr;
+		};
+		$new = preg_replace_callback( '/\salt(?:\s*=\s*(?:"\s*"|\'\s*\'))?(?=[\s\/>])/i', $put, $tag, 1, $n );
+		return $n ? $new : '<img' . $attr . substr( $tag, 4 );
 	}
 
 	/* ================= Smart AI Optimize (Prasat hub) ================= */
@@ -340,11 +429,11 @@ class Featherweight_Alt {
 	 */
 	public static function autofix() {
 		$end   = time() + 25;
-		$done  = array();
 		$ai    = self::premium();
+		$done  = $ai ? array() : self::fill_from_names( 20 );
 		$stop  = '';
-		while ( time() < $end && ! $stop ) {
-			$ids = $ai ? self::missing_ids( 5, 0, true ) : self::missing_ids( 2000 );
+		while ( $ai && time() < $end && ! $stop ) {
+			$ids = self::missing_ids( 5, 0, true );
 			if ( ! $ids ) {
 				break;
 			}
@@ -353,34 +442,30 @@ class Featherweight_Alt {
 				if ( time() >= $end ) {
 					break;
 				}
-				if ( $ai ) {
-					$alt = self::ai_alt( $id );
-					if ( is_wp_error( $alt ) ) {
-						if ( in_array( $alt->get_error_code(), array( 'busy', 'unreachable', 'no_key', 'invalid_premium_key', 'relay_not_configured', 'relay_key_invalid' ), true ) ) {
-							$stop = $alt->get_error_message();
-							break;
-						}
-						continue;
+				$alt = self::ai_alt( $id );
+				if ( is_wp_error( $alt ) ) {
+					if ( in_array( $alt->get_error_code(), self::TEMPORARY, true ) ) {
+						$stop = $alt->get_error_message();
+						break;
 					}
-				} else {
-					$alt = self::suggest( $id );
+					continue;
 				}
 				if ( '' !== $alt ) {
-					self::set_alt( $id, $alt, $ai ? 'ai' : 'file' );
-					$done[]   = $id;
+					$done[ $id ] = self::set_alt( $id, $alt, 'ai' );
 					$progress = true;
-				} elseif ( $ai ) {
+				} else {
 					update_post_meta( $id, self::FAILED, time() ); // Decorative or blank: let a person decide.
 				}
 			}
-			if ( ! $ai || ! $progress ) {
-				break; // File names: one pass is all there is.
+			if ( ! $progress ) {
+				break;
 			}
 		}
 		if ( ! $done ) {
 			return $stop ? new WP_Error( 'featherweight_alt', $stop ) : array( 'skip' => true );
 		}
 		$left = self::counts()['missing'];
+		Featherweight::clear_page_cache();
 		$did  = $ai
 			/* translators: %s: number of images */
 			? sprintf( _n( 'Smart AI wrote alt text for %s image', 'Smart AI wrote alt text for %s images', count( $done ), 'featherweight' ), number_format_i18n( count( $done ) ) )
@@ -438,6 +523,9 @@ class Featherweight_Alt {
 			wp_send_json_error( array( 'message' => __( 'Image not found.', 'featherweight' ) ), 404 );
 		}
 		$alt = self::set_alt( $id, wp_unslash( $_POST['alt'] ?? '' ), 'manual' ); // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput
+		if ( class_exists( 'Slipstream_Cache' ) && wp_get_post_parent_id( $id ) ) {
+			Slipstream_Cache::purge_post( wp_get_post_parent_id( $id ) );
+		}
 		wp_send_json_success( array( 'alt' => $alt, 'counts' => self::counts() ) );
 	}
 
@@ -463,15 +551,48 @@ class Featherweight_Alt {
 	/** Fills every image whose file name or title says something. Free. */
 	public static function ajax_files() {
 		self::guard();
-		$done = array();
-		foreach ( self::missing_ids( 2000 ) as $id ) {
-			$s = self::suggest( $id );
-			if ( $s ) {
-				self::set_alt( $id, $s, 'file' );
-				$done[] = $id;
-			}
+		$done = self::fill_from_names( 25 );
+		if ( $done ) {
+			Featherweight::clear_page_cache();
 		}
 		wp_send_json_success( array( 'filled' => count( $done ), 'undo' => $done ? self::remember( $done ) : '', 'counts' => self::counts() ) );
+	}
+
+	/** Goes through every image without alt text, newest first. Returns image id => text written. */
+	private static function fill_from_names( $seconds ) {
+		$end  = time() + $seconds;
+		$done = array();
+		$skip = 0; // Images left as they are stay in the list: step over them.
+		while ( time() < $end ) {
+			$ids = self::missing_ids( 200, $skip );
+			if ( ! $ids ) {
+				break;
+			}
+			foreach ( $ids as $id ) {
+				$s = self::suggest( $id );
+				if ( '' !== $s ) {
+					$done[ $id ] = self::set_alt( $id, $s, 'file' );
+				} else {
+					$skip++;
+				}
+			}
+		}
+		return $done;
+	}
+
+	/** "Write all with AI" is over: remember what it wrote, so the whole run can be undone. */
+	public static function ajax_batch() {
+		self::guard();
+		$written = array();
+		foreach ( array_slice( array_map( 'intval', explode( ',', (string) wp_unslash( $_POST['ids'] ?? '' ) ) ), 0, 5000 ) as $id ) { // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput
+			if ( $id && 'ai' === get_post_meta( $id, self::SOURCE, true ) ) {
+				$written[ $id ] = self::get_alt( $id );
+			}
+		}
+		if ( $written ) {
+			Featherweight::clear_page_cache();
+		}
+		wp_send_json_success( array( 'undo' => $written ? self::remember( $written ) : '' ) );
 	}
 
 	public static function ajax_undo() {

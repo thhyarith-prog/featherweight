@@ -53,7 +53,8 @@ class Featherweight_Admin {
 		$vid_tot = self::total( Featherweight::video_mimes() );
 		$img_left = $img ? $c['images'] : 0;
 		$vid_left = $ff ? $c['videos'] + $c['videosRunning'] : 0;
-		$all     = max( 1, ( $img ? $img_tot : 0 ) + ( $ff ? $vid_tot : 0 ) );
+		$blocked  = ( $img ? 0 : $c['images'] ) + ( $ff ? 0 : $c['videos'] + $c['videosRunning'] ); // The server can't convert these.
+		$all      = max( 1, $img_tot + $vid_tot );
 		return array(
 			'img'      => $img,
 			'ff'       => $ff,
@@ -62,8 +63,10 @@ class Featherweight_Admin {
 			'img_left' => $img_left,
 			'vid_left' => $vid_left,
 			'todo'     => $img_left + $vid_left,
+			'blocked'  => $blocked,
+			'failed'   => $c['imagesFailed'],
 			'all'      => $all,
-			'pct'      => (int) round( ( 1 - ( $img_left + $vid_left ) / $all ) * 100 ),
+			'pct'      => (int) round( ( 1 - ( $img_left + $vid_left + $blocked ) / $all ) * 100 ),
 		);
 	}
 
@@ -123,6 +126,7 @@ class Featherweight_Admin {
 				'ajax'  => admin_url( 'admin-ajax.php' ),
 				'nonce' => wp_create_nonce( Featherweight::NONCE ),
 				'total' => $st['all'],
+				'blocked' => $st['blocked'],
 				'i18n'  => array(
 					'running'      => __( 'Optimizing… keep this page open', 'featherweight' ),
 					'videoRunning' => __( 'Converting a video in the background…', 'featherweight' ),
@@ -179,7 +183,7 @@ class Featherweight_Admin {
 		$out  = array();
 		$out[] = array( 'id' => 'webp_engine', 'status' => $st['img'] ? 'pass' : 'warn', 'severity' => 'medium', 'title' => __( 'The server can make WebP images', 'featherweight' ), 'detail' => $st['img'] ? '' : __( 'PHP has no WebP support (GD or Imagick). Ask your host to enable it.', 'featherweight' ) );
 		if ( $st['img'] ) {
-			$out[] = array( 'id' => 'images_optimized', 'status' => $st['img_left'] ? 'warn' : 'pass', 'severity' => 'low', 'title' => __( 'Images are optimized', 'featherweight' ), 'detail' => $st['img_left'] ? sprintf( __( '%d images are still in their original, heavier format.', 'featherweight' ), $st['img_left'] ) : sprintf( __( 'All %d images have a lighter WebP copy.', 'featherweight' ), $st['img_tot'] ), 'fix_url' => $page, 'fix_label' => __( 'Optimize', 'featherweight' ) );
+			$out[] = array( 'id' => 'images_optimized', 'status' => $st['img_left'] ? 'warn' : 'pass', 'severity' => 'low', 'title' => __( 'Images are optimized', 'featherweight' ), 'detail' => $st['img_left'] ? sprintf( __( '%d images are still in their original, heavier format.', 'featherweight' ), $st['img_left'] ) : ( $st['failed'] ? sprintf( /* translators: 1: number of images, 2: number of images */ __( 'All %1$d images were processed; %2$d could not be converted and stay as they are.', 'featherweight' ), $st['img_tot'], $st['failed'] ) : sprintf( __( 'All %d images were processed.', 'featherweight' ), $st['img_tot'] ) ), 'fix_url' => $page, 'fix_label' => __( 'Optimize', 'featherweight' ) );
 		}
 		$alt = Featherweight_Alt::counts();
 		if ( $alt['total'] ) {

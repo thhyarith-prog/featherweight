@@ -23,7 +23,7 @@ $name = Featherweight::OPT;
 			<div class="fw-ring__v"><strong id="fw-pct"><?php echo (int) $st['pct']; ?>%</strong><span><?php esc_html_e( 'optimized', 'featherweight' ); ?></span></div>
 		</div>
 		<div>
-			<h2 id="fw-hero-t"><?php echo $st['todo'] ? esc_html__( 'Optimize your media library', 'featherweight' ) : esc_html__( 'Everything is optimized', 'featherweight' ); ?></h2>
+			<h2 id="fw-hero-t"><?php echo $st['todo'] ? esc_html__( 'Optimize your media library', 'featherweight' ) : ( $st['blocked'] ? esc_html( sprintf( /* translators: %d: number of files */ _n( 'Your server can\'t convert %d file yet', 'Your server can\'t convert %d files yet', $st['blocked'], 'featherweight' ), $st['blocked'] ) ) : esc_html__( 'Everything is optimized', 'featherweight' ) ); ?></h2>
 			<p class="pd-lead" id="fw-hero-p">
 				<?php
 				echo $st['todo']
@@ -35,7 +35,7 @@ $name = Featherweight::OPT;
 							sprintf( _n( '%d video', '%d videos', $st['vid_left'], 'featherweight' ), $st['vid_left'] )
 						)
 					)
-					: esc_html__( 'New uploads are converted automatically. Use Re-optimize all after changing the quality settings.', 'featherweight' );
+					: ( $st['blocked'] ? esc_html__( 'Ask your host to turn on WebP support (GD or Imagick) for images, or ffmpeg for videos. The originals keep working meanwhile.', 'featherweight' ) : esc_html__( 'New uploads are converted automatically. Use Re-optimize all after changing the quality settings.', 'featherweight' ) );
 				?>
 			</p>
 			<div class="pd-actions">
@@ -61,7 +61,7 @@ $name = Featherweight::OPT;
 	<div class="pd-grid pd-grid--wide">
 		<section class="pd-card" aria-labelledby="fw-act-t">
 			<h2 id="fw-act-t"><?php esc_html_e( 'Activity', 'featherweight' ); ?></h2>
-			<ul class="fw-log" id="fw-log" aria-live="polite" aria-relevant="additions"><li class="pd-empty" id="fw-empty"><?php echo wp_kses( __( 'Nothing yet. Press <strong>Optimize everything</strong> to start.', 'featherweight' ), array( 'strong' => array() ) ); ?></li></ul>
+			<ul class="fw-log" id="fw-log"><li class="pd-empty" id="fw-empty"><?php echo wp_kses( __( 'Nothing yet. Press <strong>Optimize everything</strong> to start.', 'featherweight' ), array( 'strong' => array() ) ); ?></li></ul>
 		</section>
 
 		<section class="pd-card" aria-labelledby="fw-set-t">

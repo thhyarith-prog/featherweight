@@ -22,6 +22,8 @@
 	var lastLeft = 1;
 	var videoWaits = 0;
 	var running = false;
+	var blocked = parseInt( F.blocked, 10 ) || 0; // Files this server has no converter for.
+	var said = 0; // Last quarter announced to screen readers.
 
 	[ [ 'fw-q', 'fw-q-o' ], [ 'fw-c', 'fw-c-o' ] ].forEach( function ( p ) {
 		$( p[ 0 ] ).addEventListener( 'input', function ( e ) {
@@ -77,7 +79,7 @@
 	}
 
 	function setProgress( left ) {
-		var pct = Math.max( 0, Math.min( 100, Math.round( ( 1 - left / F.total ) * 100 ) ) );
+		var pct = Math.max( 0, Math.min( 100, Math.round( ( 1 - ( left + blocked ) / F.total ) * 100 ) ) );
 		$( 'fw-pct' ).textContent = pct + '%';
 		$( 'fw-head-pct' ).textContent = pct + '%';
 		$( 'fw-ring-fg' ).style.strokeDashoffset = 402.1 * ( 1 - pct / 100 );
@@ -100,7 +102,7 @@
 
 	async function run() {
 		running = true;
-		$( 'fw-start' ).disabled = true;
+		$( 'fw-start' ).setAttribute( 'aria-disabled', 'true' ); // Not "disabled": that would drop the keyboard focus.
 		$( 'fw-start' ).setAttribute( 'aria-busy', 'true' );
 		$( 'fw-reset' ).disabled = true;
 		setStatus( t.running, true );
@@ -134,11 +136,22 @@
 			var left = d.images + d.videos + d.videosRunning;
 			pct = setProgress( left );
 			lastLeft = left;
+			if ( Math.floor( pct / 25 ) > said && left ) {
+				said = Math.floor( pct / 25 );
+				setStatus( t.optimized.replace( '%s', pct ).replace( '%%', '%' ), true );
+			}
 			if ( ! left ) {
 				setStatus( t.done, false, true );
+				var had = document.activeElement === $( 'fw-start' );
 				$( 'fw-start' ).hidden = true;
-				$( 'fw-hero-t' ).textContent = t.allDone;
-				$( 'fw-hero-p' ).textContent = t.doneLead;
+				if ( had ) {
+					$( 'fw-hero-t' ).tabIndex = -1;
+					$( 'fw-hero-t' ).focus();
+				}
+				if ( ! blocked ) {
+					$( 'fw-hero-t' ).textContent = t.allDone;
+					$( 'fw-hero-p' ).textContent = t.doneLead;
+				}
 				addLog( 'ok', '', t.savedTotal.replace( '%s', fmt( saved ) ) );
 				break;
 			}
@@ -155,9 +168,9 @@
 		}
 		running = false;
 		$( 'fw-start' ).removeAttribute( 'aria-busy' );
+		$( 'fw-start' ).removeAttribute( 'aria-disabled' );
 		$( 'fw-reset' ).disabled = false;
 		if ( lastLeft > 0 ) { // Not "pct < 100": 1 of 300 left still rounds to 100%.
-			$( 'fw-start' ).disabled = false;
 			if ( ! $( 'fw-status' ).classList.contains( 'is-done' ) ) {
 				setStatus( t.paused );
 			}

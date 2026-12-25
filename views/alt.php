@@ -62,8 +62,8 @@ $switch  = function ( $key, $title, $desc, $badge = '' ) use ( $aopt ) {
 	</section>
 
 	<section class="pd-card" aria-labelledby="fwa-list-t">
-		<div class="pd-card__head"><h2 id="fwa-list-t"><?php esc_html_e( 'Images without alt text', 'featherweight' ); ?></h2><span class="fwa-pager" id="fwa-pager"></span></div>
-		<ul class="fwa-list" id="fwa-list" aria-live="polite" aria-busy="true"><li class="pd-empty"><?php esc_html_e( 'Loading images…', 'featherweight' ); ?></li></ul>
+		<div class="pd-card__head"><h2 id="fwa-list-t" tabindex="-1"><?php esc_html_e( 'Images without alt text', 'featherweight' ); ?></h2><span class="fwa-pager" id="fwa-pager"></span></div>
+		<ul class="fwa-list" id="fwa-list" aria-busy="true"><li class="pd-empty"><?php esc_html_e( 'Loading images…', 'featherweight' ); ?></li></ul>
 	</section>
 
 	<section class="pd-card" aria-labelledby="fwa-set-t">
