@@ -619,7 +619,7 @@ final class Featherweight {
 				if ( ! $path || ! is_file( self::webm_path( $path ) ) ) {
 					return $m[0];
 				}
-				return '<source src="' . esc_url( $m[2] . '.webm' . $m[3] ) . '" type="video/webm">' . $m[0];
+				return '<source src="' . esc_url( $m[2] . '.webm' . ( isset( $m[3] ) ? $m[3] : '' ) ) . '" type="video/webm">' . $m[0];
 			},
 			$html
 		);
