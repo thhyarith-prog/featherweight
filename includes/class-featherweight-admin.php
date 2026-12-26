@@ -208,9 +208,21 @@ class Featherweight_Admin {
 	/** Numbers for the Prasat Digital dashboard (Prasat_Hub::render). */
 	public static function dashboard() {
 		$st = self::state();
+		if ( ! $st['img'] ) {
+			$line = __( 'This server can\'t convert images yet.', 'featherweight' );
+		} elseif ( ! $st['img_tot'] ) {
+			$line = __( 'No images to convert yet.', 'featherweight' );
+		} elseif ( $st['img_left'] ) {
+			/* translators: 1: images left, 2: all images */
+			$line = sprintf( __( '%1$s of %2$s images still need converting.', 'featherweight' ), number_format_i18n( $st['img_left'] ), number_format_i18n( $st['img_tot'] ) );
+		} else {
+			/* translators: %s: number of images */
+			$line = $st['failed'] ? sprintf( _n( '%s image could not be converted.', '%s images could not be converted.', $st['failed'], 'featherweight' ), number_format_i18n( $st['failed'] ) ) : __( 'All images are converted.', 'featherweight' );
+		}
 		return array(
 			'tiles' => array(
 				array(
+					'line'  => $line,
 					'area'  => __( 'Images', 'featherweight' ),
 					'value' => (int) $st['pct'] . '%',
 					'label' => __( 'media optimized', 'featherweight' ),
